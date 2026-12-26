@@ -58,7 +58,7 @@ inline fn sanitize_url_path_bytes(raw_path: const u8[:], cleaned: u8[..2048]&) -
 // Applies one URL path segment (`.`, `..`, `%2e` variants, or literal) to `out`.
 inline fn apply_normalized_path_segment<B>(
     seg:          const u8[:],
-    seg_starts:   i32[..512]&,
+    seg_starts:   u16[..512]&,
     out:          B&,
     last_was_dot: bool&,
 ) -> bool {
@@ -78,7 +78,7 @@ inline fn apply_normalized_path_segment<B>(
     }
     last_was_dot = false;
     guard bi::try_push(out, '/' as u8) else { return false; }
-    let cur_start = out.len as i32;
+    let cur_start = out.len as u16;
     return bi::try_append(out, seg) && bi::try_push(seg_starts, cur_start);
 }
 
@@ -94,19 +94,24 @@ inline fn needs_trailing_path_slash(
     return out_slice[out_slice.len - 1] != '/';
 }
 
-// Strips ASCII control bytes (<= 0x1F, 0x7F), treats '\' as '/' (WHATWG special-scheme path),
-// and collapses `.`, `..`, and `%2e`-encoded dot segments into `out` (RFC 3986 Section 5.2.4).
-// Always produces a path starting with `/`. Rolls back `out` on capacity overflow.
-fn normalize_path<B>(raw_path: const u8[:], out: B&) -> bool {
-    let saved_len = out.len;
-    var committed = false;
-    defer if !committed { out.resize(saved_len); };
+checkfree inline fn has_path_ctl_or_backslash(s: const u8[:]) -> bool {
+    let n = s.len;
+    var i: i64 = 0;
+    while i >= 0 && i <= n - 8 {
+        let w = bi::read_le_u64(s, i);
+        if bi::swar_has_ctl_or_del(w) || bi::swar_has_byte(w, '\\') { return true; }
+        i += 8;
+    }
+    while i >= 0 && i < n {
+        let b = s[i];
+        if b <= 0x1F || b == 0x7F || b == '\\' { return true; }
+        i += 1;
+    }
+    return false;
+}
 
-    var cleaned: u8[..2048] = [];
-    guard sanitize_url_path_bytes(raw_path, cleaned) else { return false; }
-
-    let clean_slice: const u8[:] = cleaned[..];
-    var seg_starts:   i32[..512]  = [];
+inline fn collapse_clean_path<B>(clean_slice: const u8[:], out: B&, saved_len: i64) -> bool {
+    var seg_starts:   u16[..512]  = [];
     var last_was_dot: bool        = false;
     var rem:          const u8[:] = clean_slice;
     if rem.len > 0 && rem[0] == '/' { rem = rem[1..]; }
@@ -118,10 +123,36 @@ fn normalize_path<B>(raw_path: const u8[:], out: B&) -> bool {
         guard has_slash else { break; }
         rem = tail;
     }
-
     if needs_trailing_path_slash(clean_slice, out[..], saved_len, last_was_dot) {
-        guard bi::try_push(out, '/' as u8) else { return false; }
+        return bi::try_push(out, '/' as u8);
     }
+    return true;
+}
+
+// Strips ASCII control bytes (<= 0x1F, 0x7F), treats '\' as '/' (WHATWG special-scheme path),
+// and collapses `.`, `..`, and `%2e`-encoded dot segments into `out` (RFC 3986 Section 5.2.4).
+// Always produces a path starting with `/`. Rolls back `out` on capacity overflow.
+fn normalize_path<B>(raw_path: const u8[:], out: B&) -> bool {
+    let saved_len = out.len;
+    var committed = false;
+    defer if !committed { out.resize(saved_len); };
+
+    var cleaned: u8[..2048] = [];
+    let needs_clean = has_path_ctl_or_backslash(raw_path);
+    if needs_clean {
+        guard sanitize_url_path_bytes(raw_path, cleaned) else { return false; }
+    } else {
+        guard raw_path.len <= 2048 else { return false; }
+    }
+
+    let clean_slice: const u8[:] = if needs_clean { cleaned[..] } else { raw_path };
+    if clean_slice.len > 0 && clean_slice[0] == '/' && is_plain_path(clean_slice) {
+        guard bi::try_append(out, clean_slice) else { return false; }
+        committed = true;
+        return true;
+    }
+
+    guard collapse_clean_path(clean_slice, out, saved_len) else { return false; }
     committed = true;
     return true;
 }

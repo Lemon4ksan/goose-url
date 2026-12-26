@@ -832,6 +832,7 @@ fn lookup_canonical_decomp(cp: u32) -> u32, u32, bool {
 }
 
 fn lookup_canonical_comp(c1: u32, c2: u32) -> u32, bool {
+    guard c2 >= 0x0300 else { return 0, false; }
     if c1 >= HANGUL_LBASE && c1 < HANGUL_LBASE + HANGUL_LCOUNT &&
         c2 >= HANGUL_VBASE && c2 < HANGUL_VBASE + HANGUL_VCOUNT {
         let l_idx = c1 - HANGUL_LBASE;
@@ -931,18 +932,14 @@ fn canonical_order_nfd(buf: u32[..256]&) {
     }
 }
 
-// Normalizes a sequence of Unicode scalars to NFC (UAX #15) into out.
-//
-// Example:
-//   cps = [0x0075, 0x0308] ('u' + combining diaeresis)
-//   returns: true, out = [0x00FC] ('ü')
-fn normalize_nfc(cps: const u32[:], out: u32[..256]&) -> bool {
-    out.clear();
-    var nfd: u32[..256] = [];
-    for cp in cps {
-        guard push_nfd_iterative(cp, nfd) else { return false; }
+checkfree inline fn first_scalar_ge_c0(cps: const u32[:]) -> i64 {
+    for cp, i in cps {
+        if cp >= 0x00C0 { return i; }
     }
-    canonical_order_nfd(nfd);
+    return -1;
+}
+
+fn compose_nfd_to_nfc(nfd: const u32[:], out: u32[..256]&) -> bool {
     var starter_idx: i64 = -1;
     var last_ccc:    u8  = 0;
     for ch in nfd {
@@ -965,11 +962,36 @@ fn normalize_nfc(cps: const u32[:], out: u32[..256]&) -> bool {
     return true;
 }
 
+// Normalizes a sequence of Unicode scalars to NFC (UAX #15) into out.
+//
+// Example:
+//   cps = [0x0075, 0x0308] ('u' + combining diaeresis)
+//   returns: true, out = [0x00FC] ('ü')
+fn normalize_nfc(cps: const u32[:], out: u32[..256]&) -> bool {
+    out.clear();
+    let first_hi = first_scalar_ge_c0(cps);
+    guard first_hi >= 0 && first_hi < cps.len else {
+        return bi::try_append(out, cps);
+    }
+    var nfd: u32[..256] = [];
+    guard bi::try_append(nfd, cps[..first_hi]) else { return false; }
+    for cp in cps[first_hi..] {
+        if cp < 0x00C0 {
+            guard bi::try_push(nfd, cp) else { return false; }
+            continue;
+        }
+        guard push_nfd_iterative(cp, nfd) else { return false; }
+    }
+    canonical_order_nfd(nfd);
+    return compose_nfd_to_nfc(nfd[..], out);
+}
+
 // Looks up multi-scalar UTS #46 case-folding mappings (e.g., U+0130 -> U+0069 U+0307).
 //
 // Example:
 //   cp = 0x0130 ('İ') -> appends [0x0069, 0x0307], returns true
 fn try_append_uts46_multi_map(cp: u32, out: u32[..256]&) -> bool, bool {
+    guard cp >= 0x0130 else { return false, true; }
     for &m in UTS46_MULTI_MAPS {
         if m.src == cp {
             let n = m.len as i64;

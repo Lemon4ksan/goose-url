@@ -190,6 +190,28 @@ fn test_mozilla_psl_dafsa() {
     assert(url::compute_public_suffix("Example.CO.UK", suf));
     assert(suf[..] == "co.uk");
 
+    // url::is_public_suffix: ICANN, Private, wildcards, exceptions, bare single-label TLDs vs localhost
+    assert(url::is_public_suffix("co.uk"));
+    assert(url::is_public_suffix("CO.UK."));
+    assert(url::is_public_suffix("com.mx"));
+    assert(url::is_public_suffix("github.io"));
+    assert(url::is_public_suffix("s3.amazonaws.com"));
+    assert(url::is_public_suffix("fly.dev"));
+    assert(url::is_public_suffix("r2.dev"));
+    assert(url::is_public_suffix("spb.ru"));
+    assert(url::is_public_suffix("eu.org"));
+    assert(url::is_public_suffix("foo.ck"));
+    assert(url::is_public_suffix("ward.kawasaki.jp"));
+    assert(url::is_public_suffix("com"));
+    assert(url::is_public_suffix("internal"));
+    assert(!url::is_public_suffix("localhost"));
+    assert(!url::is_public_suffix("LOCALHOST."));
+    assert(!url::is_public_suffix("www.ck"));
+    assert(!url::is_public_suffix("city.kawasaki.jp"));
+    assert(!url::is_public_suffix("example.com"));
+    assert(!url::is_public_suffix("app.github.io"));
+    assert(!url::is_public_suffix(""));
+
     // IP literals returned intact without suffix stripping
     url::extract_etld_plus_one("127.0.0.1", etld);
     assert(etld[..] == "127.0.0.1");

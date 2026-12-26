@@ -35,7 +35,7 @@ fn test_query_and_security() {
     for i in 40 {
         if i > 0 { many.push('&'); }
         many.append("k=");
-        many.push(('a' as u8) + ((i % 26) as u8));
+        many.push('a' + ((i % 26) as u8));
     }
     many.append("&target=found41");
     assert(url::has_query_param(many[..], "target"));

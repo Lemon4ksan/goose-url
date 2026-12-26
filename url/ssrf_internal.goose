@@ -330,6 +330,7 @@ inline fn is_ipv4_numeric_or_hex_segment(seg: const u8[:]) -> bool {
 }
 
 inline fn has_hex_prefix(host: const u8[:]) -> bool {
+    guard host.len >= 3 && host[0] >= '0' && host[0] <= '9' else { return false; }
     let trimmed = trim_end_byte(host, '.');
     guard trimmed.len >= 3 else { return false; }
     var saw_hex = false;
@@ -353,14 +354,21 @@ inline fn is_invalid_ipv4_octet_state(octet_len: i64, first_zero: bool, octet_va
 
 inline fn is_forbidden_internal_domain(host: const u8[:]) -> bool {
     let h = trim_end_byte(host, '.');
-    if eq_ascii_fold(h, "localhost") || eq_ascii_fold(h, "metadata.google.internal") ||
-        eq_ascii_fold(h, "metadata.goog") || ends_with_fold(h, ".metadata.goog") ||
-        eq_ascii_fold(h, "metadata.azure.internal") || eq_ascii_fold(h, "instance-data") {
-        return true;
+    guard h.len >= 4 else { return false; }
+    let last = h[h.len - 1] | 0x20;
+    if last == 'l' {
+        return ends_with_fold(h, ".local") || ends_with_fold(h, ".internal");
     }
-    if ends_with_fold(h, ".localhost") || ends_with_fold(h, ".local") { return true; }
-    if ends_with_fold(h, ".internal") || ends_with_fold(h, ".lan") { return true; }
-    return ends_with_fold(h, ".corp");
+    if last == 't' {
+        return eq_ascii_fold(h, "localhost") || ends_with_fold(h, ".localhost");
+    }
+    if last == 'n' { return ends_with_fold(h, ".lan"); }
+    if last == 'p' { return ends_with_fold(h, ".corp"); }
+    if last == 'g' {
+        return eq_ascii_fold(h, "metadata.goog") || ends_with_fold(h, ".metadata.goog");
+    }
+    if last == 'a' { return eq_ascii_fold(h, "instance-data"); }
+    return false;
 }
 
 inline fn is_cloud_metadata_or_reserved_ipv4_4octets(o0: i32, o1: i32, o2: i32, o3: i32) -> bool {

@@ -104,6 +104,28 @@ fn is_known_one_level_suffix(domain_suffix: const u8[:]) -> bool {
     return matched && (flags & PSL_DAFSA_FLAG_EXCEPTION) == 0;
 }
 
+// Returns true if `host` is a public suffix under the full Mozilla PSL DAFSA (ICANN + Private,
+// honoring wildcard `*.` and exception `!` rules) or a bare single-label TLD other than "localhost".
+fn is_public_suffix(host: const u8[:]) -> bool {
+    let trimmed = bi::trim_byte(host, '.');
+    guard trimmed.len > 0 && trimmed.len <= 253 && !bi::contains(trimmed, "..") else {
+        return false;
+    }
+    var lower: u8[..256] = [];
+    if !bi::is_pure_ascii(trimmed) {
+        guard to_ascii_domain(trimmed, lower) else { return false; }
+    } else {
+        guard bi::try_append(lower, trimmed) else { return false; }
+        bi::make_ascii_lowercase(lower[..]);
+    }
+    let norm = lower[..];
+    if bi::index_of_byte(norm, '.') < 0 {
+        return norm != "localhost";
+    }
+    let suf, matched, _, _ = dafsa_find_public_suffix(norm);
+    return matched && suf.len == norm.len;
+}
+
 // Computes the public suffix of `clean_domain` using the full Mozilla PSL DAFSA.
 // Returns `true` when an explicit PSL rule matched, or `false` on unlisted fallback or overflow.
 fn compute_public_suffix<B>(clean_domain: const u8[:], out: B&) -> bool {
@@ -139,40 +161,59 @@ fn compute_public_suffix<B>(clean_domain: const u8[:], out: B&) -> bool {
     return false;
 }
 
+inline fn public_suffix_slice_for_norm(norm: const u8[:]) -> const u8[:] {
+    let dafsa_suf, matched, _, _ = dafsa_find_public_suffix(norm);
+    if matched { return dafsa_suf; }
+    let last_dot_idx = bi::last_index_of_byte(norm, '.');
+    if last_dot_idx >= 0 && last_dot_idx < norm.len {
+        return norm[last_dot_idx + 1..];
+    }
+    return norm;
+}
+
+inline fn normalize_domain_for_psl(clean_host: const u8[:], norm_buf: u8[..256]&) -> bool {
+    if !bi::is_pure_ascii(clean_host) {
+        return to_ascii_domain(clean_host, norm_buf);
+    }
+    guard bi::try_append(norm_buf, clean_host) else { return false; }
+    bi::make_ascii_lowercase(norm_buf[..]);
+    return true;
+}
+
 // RFC 6265 Section 5.3: Storage Model - Reject bare public suffixes as registrable domains.
 fn extract_etld_plus_one<B>(host: const u8[:], out: B&) {
     out.clear();
     let trimmed = bi::trim_byte(host, '.');
     guard trimmed.len > 0 && trimmed.len <= 256 && !bi::contains(trimmed, "..") else { return; }
-    var no_zone: u8[..256] = [];
-    strip_ipv6_zone_id(trimmed, no_zone);
-    let clean_host = no_zone[..];
 
-    if is_ip_address_literal(clean_host) {
+    var no_zone: u8[..256] = [];
+    let has_colon = bi::contains_byte(trimmed, ':');
+    let clean_host = if has_colon {
+        strip_ipv6_zone_id(trimmed, no_zone);
+        no_zone[..]
+    } else {
+        trimmed
+    };
+
+    if (has_colon || maybe_ip_address_literal(clean_host)) && is_ip_address_literal(clean_host) {
         let _ = bi::try_append(out, clean_host);
         bi::make_ascii_lowercase(out[..]);
         return;
     }
 
     var norm_buf: u8[..256] = [];
-    if !bi::is_pure_ascii(clean_host) {
-        guard to_ascii_domain(clean_host, norm_buf) else { return; }
-    } else {
-        guard bi::try_append(norm_buf, clean_host) else { return; }
-        bi::make_ascii_lowercase(norm_buf[..]);
-    }
+    guard normalize_domain_for_psl(clean_host, norm_buf) else { return; }
     let norm = norm_buf[..];
 
-    if bi::count_byte(norm, '.') == 0 {
+    if bi::index_of_byte(norm, '.') < 0 {
         if !is_known_one_level_suffix(norm) {
             let _ = bi::try_append(out, norm);
         }
         return;
     }
 
-    var suffix: u8[..256] = [];
-    let _ = compute_public_suffix(norm, suffix);
-    guard suffix.len > 0 && !bi::eq_ascii_fold(norm, suffix[..]) else { return; }
+    let suffix = public_suffix_slice_for_norm(norm);
+    guard suffix.len > 0 && suffix.len < norm.len else { return; }
 
     let label, ok_lbl = extract_plus_one_label(norm, suffix.len);
     if ok_lbl {

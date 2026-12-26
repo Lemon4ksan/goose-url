@@ -9,7 +9,6 @@ import std;
 
 // ---- Integer bounds and saturating arithmetic ------------------------------
 
-const U64_MAX: u64 = 0xFFFFFFFFFFFFFFFF;
 const I64_MIN: i64 = -9223372036854775807 - 1;
 const I64_MAX: i64 = 9223372036854775807;
 
@@ -17,26 +16,8 @@ checkfree inline fn sat_mask_u64(bit: u64) -> u64 {
     return 0 - (bit & 1);
 }
 
-checkfree inline fn ct_lt_u64(a: u64, b: u64) -> u64 {
-    let diff = a - b;
-    let bit = ((~a & b) | ((~a ^ b) & diff)) >> 63;
-    return bit & 1;
-}
-
 checkfree inline fn ct_select_u64(mask: u64, if_true: u64, if_false: u64) -> u64 {
     return (if_false & (~mask)) | (if_true & mask);
-}
-
-checkfree inline fn add_sat_u64(a: u64, b: u64) -> u64 {
-    let sum = a + b;
-    let overflow_mask = sat_mask_u64(ct_lt_u64(sum, a));
-    return sum | overflow_mask;
-}
-
-checkfree inline fn mul_sat_u64(a: u64, b: u64) -> u64 {
-    if b == 0 { return 0; }
-    if a > U64_MAX / b { return U64_MAX; }
-    return a * b;
 }
 
 checkfree inline fn add_sat_i64(a: i64, b: i64) -> i64 {

@@ -356,7 +356,13 @@ fn to_ascii_domain(utf8_domain: const u8[:], out_ace: u8[..256]&) -> bool {
     var committed = false;
     defer if !committed { out_ace.clear(); };
     out_ace.clear();
-    guard utf8_domain.len > 0 && bi::validate_utf8(utf8_domain) else { return false; }
+    guard utf8_domain.len > 0 else { return false; }
+    if bi::is_pure_ascii(utf8_domain) {
+        let ok_ascii = punycode_encode_domain(utf8_domain, out_ace);
+        committed = ok_ascii;
+        return ok_ascii;
+    }
+    guard bi::validate_utf8(utf8_domain) else { return false; }
 
     var mapped_cps: u32[..256] = [];
     guard uts46_map_scalars(utf8_domain, mapped_cps) else { return false; }

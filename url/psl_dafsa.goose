@@ -3615,7 +3615,7 @@ const PSL_DAFSA_GRAPH: u8[57142] = [
 // Example:
 //   PSL_DAFSA_GRAPH[0] = 0x1D, pos = 0, offset = 0
 //   returns: true, pos = 1, offset = 29
-fn dafsa_get_next_offset(pos: i64&, offset: i64&) -> bool {
+checkfree inline fn dafsa_get_next_offset(pos: i64&, offset: i64&) -> bool {
     let p = pos;
     guard p >= 0 && p < PSL_DAFSA_GRAPH.len else {
         return false;
@@ -3631,20 +3631,19 @@ fn dafsa_get_next_offset(pos: i64&, offset: i64&) -> bool {
         guard p1 >= 0 && p2 >= 0 && p1 < PSL_DAFSA_GRAPH.len && p2 < PSL_DAFSA_GRAPH.len else {
             return false;
         }
-        let b0_low: u64 = b0 & DAFSA_OFFSET_LOW_MASK;
-        let b1:     u64 = PSL_DAFSA_GRAPH[p1];
-        let b2:     u64 = PSL_DAFSA_GRAPH[p2];
-        let hi_mid = bi::add_sat_u64(bi::mul_sat_u64(b0_low, 65536), bi::mul_sat_u64(b1, 256));
-        delta = bi::add_sat_u64(hi_mid, b2) as i64;
+        let b0_low: i64 = b0 & DAFSA_OFFSET_LOW_MASK;
+        let b1:     i64 = PSL_DAFSA_GRAPH[p1];
+        let b2:     i64 = PSL_DAFSA_GRAPH[p2];
+        delta = (b0_low << 16) | (b1 << 8) | b2;
         bytes_consumed = 3;
     } else if offset_type == 0x40 {
         let p1 = p + 1;
         guard p1 >= 0 && p1 < PSL_DAFSA_GRAPH.len else {
             return false;
         }
-        let b0_low: u64 = b0 & DAFSA_OFFSET_LOW_MASK;
-        let b1:     u64 = PSL_DAFSA_GRAPH[p1];
-        delta = bi::add_sat_u64(bi::mul_sat_u64(b0_low, 256), b1) as i64;
+        let b0_low: i64 = b0 & DAFSA_OFFSET_LOW_MASK;
+        let b1:     i64 = PSL_DAFSA_GRAPH[p1];
+        delta = (b0_low << 8) | b1;
         bytes_consumed = 2;
     }
 
@@ -3653,7 +3652,7 @@ fn dafsa_get_next_offset(pos: i64&, offset: i64&) -> bool {
     } else {
         p + bytes_consumed
     };
-    let next_offset = bi::add_sat_i64(offset, delta);
+    let next_offset = offset + delta;
     guard next_offset >= 0 && next_offset < PSL_DAFSA_LEN else {
         return false;
     }
@@ -3666,7 +3665,7 @@ fn dafsa_get_next_offset(pos: i64&, offset: i64&) -> bool {
 //
 // Example:
 //   key_byte = 'c', mb_mode = false, node_char = 'c' -> returns true
-fn dafsa_is_match(key_byte: u8, mb_mode: bool&, node_char: u8) -> bool {
+checkfree inline fn dafsa_is_match(key_byte: u8, mb_mode: bool&, node_char: u8) -> bool {
     if mb_mode {
         if (node_char & 0x80) != 0 {
             if (key_byte ^ 0xC0) == node_char {
@@ -3689,7 +3688,7 @@ fn dafsa_is_match(key_byte: u8, mb_mode: bool&, node_char: u8) -> bool {
 // Example:
 //   key = "co.uk", key_idx = 0, node_pos = 109 ('o', 'r' | 0x80)
 //   returns: true (when prefix matches up to terminal byte)
-fn dafsa_consume_prefix_label(
+checkfree inline fn dafsa_consume_prefix_label(
     key:      const u8[:],
     key_idx:  i64&,
     node_pos: i64&,
@@ -3722,45 +3721,39 @@ fn dafsa_consume_prefix_label(
 }
 
 // Evaluates the terminal byte of a DAFSA node at `node_pos` after prefix characters have matched.
-// Returns `(step, ret_val)`: `step == 0` on mismatch, `1` when `ret_val` holds a final return value,
-// or `2` to descend to `node_pos`.
-//
-// Example:
-//   key = "uk", key_idx = 1, node_pos = 197 ('k' | 0x80, 0x80)
-//   returns: step = 1, ret_val = 0, key_idx = 2, node_pos = 198
-fn dafsa_eval_node_terminal(
+// Returns `-1` on mismatch, `0..15` for a final terminal flag value, or `16` to descend to `node_pos`.
+checkfree inline fn dafsa_eval_node_terminal(
     key:      const u8[:],
     key_idx:  i64&,
     node_pos: i64&,
     mb_mode:  bool&,
-) -> i32, i32 {
+) -> i32 {
     guard dafsa_consume_prefix_label(key, key_idx, node_pos, mb_mode) else {
-        return 0, 0;
+        return -1;
     }
     let np = node_pos;
     guard np >= 0 && np < PSL_DAFSA_GRAPH.len else {
-        return 0, 0;
+        return -1;
     }
     let term = PSL_DAFSA_GRAPH[np];
     if !mb_mode && term >= DAFSA_RETURN_MIN && term <= DAFSA_RETURN_MAX {
         guard key_idx == key.len else {
-            return 0, 0;
+            return -1;
         }
-        let v: i32 = term & DAFSA_RETURN_VAL_MASK;
-        return 1, v;
+        return term & DAFSA_RETURN_VAL_MASK;
     }
     let ki = key_idx;
     guard term >= DAFSA_END_CHAR_MIN && ki >= 0 && ki < key.len else {
-        return 0, 0;
+        return -1;
     }
     let kb = key[ki];
     let term_char = if mb_mode { term } else { term & DAFSA_CHAR_MASK };
     guard dafsa_is_match(kb, mb_mode, term_char) else {
-        return 0, 0;
+        return -1;
     }
     key_idx = ki + 1;
     node_pos = np + 1;
-    return 2, 0;
+    return 16;
 }
 
 // Evaluates the compiled Chromium/libpsl DAFSA for `key` in O(L) time with zero heap allocation.
@@ -3781,13 +3774,13 @@ fn dafsa_lookup_string(key: const u8[:]) -> i32, bool {
 
     while dafsa_get_next_offset(pos, offset) {
         var node_pos = offset;
-        var saved_key_idx = key_idx;
-        var saved_mb_mode = mb_mode;
-        let step, ret_val = dafsa_eval_node_terminal(key, key_idx, node_pos, mb_mode);
-        if step == 1 {
-            return ret_val, true;
+        let saved_key_idx = key_idx;
+        let saved_mb_mode = mb_mode;
+        let res = dafsa_eval_node_terminal(key, key_idx, node_pos, mb_mode);
+        if res >= 0 && res < 16 {
+            return res, true;
         }
-        if step == 2 {
+        if res == 16 {
             pos = node_pos;
             offset = node_pos;
         } else {

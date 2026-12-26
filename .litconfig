@@ -8,6 +8,6 @@ src_dir = .
 tests_dir = tests
 jobs = auto
 timeout = 180
-exclude = vendor/, tools/, examples/, .gemini/
+exclude = vendor/, tools/, examples/, bench/, .gemini/
 cc = gcc
 cc_windows = tools/cc_windows.cmd

@@ -40,3 +40,14 @@ test: check bce-check
     goose-lit tests
     goose-lit gate . 25
     goose-lit crap . --threshold 25.0
+
+# Run -O2 compiled benchmark suite
+[windows]
+bench:
+    New-Item -ItemType Directory -Force -Path bin | Out-Null
+    $env:GOOSE_CC = (Resolve-Path tools/gcc_noavx.cmd).Path; goose build -O2 -o bin/bench_url.exe bench/bench_url.goose; ./bin/bench_url.exe
+
+[unix]
+bench:
+    mkdir -p bin
+    goose build -O2 -o bin/bench_url bench/bench_url.goose && ./bin/bench_url

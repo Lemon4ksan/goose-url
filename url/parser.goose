@@ -561,7 +561,14 @@ fn parse_internal(
     defer if !committed { out_url = Url { .. }; };
 
     var err = ParseError.None;
-    if is_precleaned(raw_input) {
+    let is_clean_ctl = raw_input.len > 0 && !has_unencoded_control_byte(raw_input);
+    if is_clean_ctl {
+        if raw_input.len > 2048 {
+            err = ParseError.InputTooLong;
+        } else {
+            err = parse_trimmed_fast(raw_input, base_url, has_base, out_url);
+        }
+    } else if is_precleaned(raw_input) {
         if raw_input.len > 2048 {
             err = ParseError.InputTooLong;
         } else {
@@ -570,7 +577,7 @@ fn parse_internal(
     } else {
         err = parse_dirty_fallback(raw_input, base_url, has_base, out_url);
     }
-    if err == ParseError.None && has_unencoded_control_byte(out_url.href[..]) {
+    if err == ParseError.None && !is_clean_ctl && has_unencoded_control_byte(out_url.href[..]) {
         err = ParseError.ForbiddenHostCodePoint;
     }
     committed = err == ParseError.None;
@@ -1224,7 +1231,7 @@ fn is_windows_drive_segment(seg: const u8[:]) -> bool {
 fn can_pop_double_dot_segment(
     is_file:    bool,
     out_url:    const Url&,
-    seg_starts: const i32[..1024]&,
+    seg_starts: const u16[..1024]&,
 ) -> bool {
     guard seg_starts.len > 0 else { return false; }
     if is_file && seg_starts.len == 1 {
@@ -1239,7 +1246,7 @@ fn handle_path_segment(
     seg:          const u8[:],
     is_file:      bool,
     out_url:      Url&,
-    seg_starts:   i32[..1024]&,
+    seg_starts:   u16[..1024]&,
     last_was_dot: bool&,
 ) -> ParseError {
     if is_dot_segment(seg) {
@@ -1259,7 +1266,7 @@ fn handle_path_segment(
     }
     last_was_dot = false;
     guard bi::try_push(out_url.href, '/' as u8) else { return ParseError.InputTooLong; }
-    let cur_start = out_url.href.len as i32;
+    let cur_start = out_url.href.len as u16;
     if is_file && seg_starts.len == 0 && seg.len == 2 && is_windows_drive_segment(seg) && seg[1] == '|' {
         guard bi::try_push(out_url.href, seg[0]) && bi::try_push(out_url.href, ':' as u8) else {
             return ParseError.InputTooLong;
@@ -1280,7 +1287,7 @@ inline fn is_path_delimiter_at(raw_path: const u8[:], scan_idx: i64, is_spec: bo
     return is_path_sep_byte(raw_path[scan_idx], is_spec);
 }
 
-fn is_single_file_drive_segment(seg_starts: const i32[..1024]&, href_slice: const u8[:]) -> bool {
+fn is_single_file_drive_segment(seg_starts: const u16[..1024]&, href_slice: const u8[:]) -> bool {
     guard seg_starts.len == 1 else { return false; }
     let first_start = seg_starts[0] as i64;
     guard first_start >= 0 && first_start <= href_slice.len else { return false; }
@@ -1323,7 +1330,7 @@ fn path_needs_trailing_slash(
     is_spec:           bool,
     path_start_offset: i64,
     is_file:           bool,
-    seg_starts:        const i32[..1024]&,
+    seg_starts:        const u16[..1024]&,
     last_was_dot:      bool,
     href_slice:        const u8[:],
 ) -> bool {
@@ -1344,7 +1351,7 @@ fn collapse_path_with_segments(
         let empty_needs_slash = if is_spec { out_url.href.len == path_start_offset } else { false };
         return ensure_trailing_slash_if_needed(out_url, path_start_offset, empty_needs_slash);
     }
-    var seg_starts: i32[..1024] = [];
+    var seg_starts: u16[..1024] = [];
     let lead = if is_path_delimiter_at(raw_path, 0, is_spec) { 1 } else { 0 };
     let tail = raw_path[lead..];
     var cur: i64 = 0;

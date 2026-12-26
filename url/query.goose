@@ -11,6 +11,10 @@ namespace bi = url_internal;
 
 fn percent_decode_query<B>(input_bytes: const u8[:], out: B&) -> bool {
     out.clear();
+    guard input_bytes.len > 0 else { return true; }
+    if input_bytes.len >= 24 && bi::index_of_byte(input_bytes, '%') < 0 {
+        return bi::try_set(out, input_bytes);
+    }
     var scan_idx: i64 = 0;
     let total = input_bytes.len;
     while scan_idx >= 0 && scan_idx < total {
