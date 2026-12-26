@@ -1,0 +1,8 @@
+goose-url
+Copyright 2026 Lemon4ksan
+
+Originally created and maintained by Lemon4ksan (Komolov Arsenii).
+
+Contains compiled Public Suffix List data derived from the Mozilla Public
+Suffix List (https://publicsuffix.org/) and Unicode normalization tables
+derived from the Unicode Character Database (UAX #15 / UTS #46).

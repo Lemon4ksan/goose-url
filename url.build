@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Lemon4ksan
+
+// goose-url package build configuration sidecar.
+// Pure Goose (`std`-only, zero C shims, zero external dependencies).
+c_flags_cc_windows = ["-mstackrealign", "-Wl,--stack,4194304"];
+exclude = ["scratch", "vendor", "tools", "bench", "examples", "tests"];
