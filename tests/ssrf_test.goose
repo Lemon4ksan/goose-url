@@ -40,6 +40,14 @@ fn test_tier1_policy_and_ports() {
     assert(url::ssrf_check(redis_u, def_pol) == url::SsrfVerdict.BlockedPort);
     let port0_u, _ = url::parse("http://example.com:0/");
     assert(url::ssrf_check(port0_u, def_pol) == url::SsrfVerdict.BlockedPort);
+    // Omitted port on special schemes resolves to default port (80/443), whereas non-special
+    // schemes without an explicit port (-1) fail closed under default deny_local_network.
+    let http_def_u, _ = url::parse("http://example.com/");
+    assert(url::ssrf_check(http_def_u, def_pol) == url::SsrfVerdict.Allowed);
+    let file_u, _ = url::parse("file:///etc/passwd");
+    assert(url::ssrf_check(file_u, def_pol) == url::SsrfVerdict.BlockedPort);
+    let gopher_u, _ = url::parse("gopher://example.com/");
+    assert(url::ssrf_check(gopher_u, def_pol) == url::SsrfVerdict.BlockedPort);
 
     // Explicit allowed_ports / denied_ports
     var custom_pol = url::default_ssrf_policy();

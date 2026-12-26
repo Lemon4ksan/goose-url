@@ -20,7 +20,7 @@ modules, and elides 100% of bounds checks (`0 kept BCE`).
 
 ```goose
 import std;
-import url from "github.com/Lemon4ksan/goose-url@v0.1.0";
+import url from "Lemon4ksan/goose-url@v0.1.0";
 
 fn main() {
     let parsed, err = url::parse("HTTPS://B\xC3\xBCcher.Example.CO.UK:443/a/b/../c?lang=en#top");
@@ -41,7 +41,7 @@ fn main() {
 
 ```goose
 import std;
-import url from "github.com/Lemon4ksan/goose-url@v0.1.0";
+import url from "Lemon4ksan/goose-url@v0.1.0";
 
 fn main() {
     let policy = url::default_ssrf_policy();

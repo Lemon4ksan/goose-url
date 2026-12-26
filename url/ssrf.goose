@@ -133,6 +133,8 @@ fn ssrf_check(url_val: const Url&, policy: const SsrfPolicy&) -> SsrfVerdict {
         return SsrfVerdict.SchemeNotHttps;
     }
 
+    // Explicit `:0` maps to 0; non-special schemes with omitted port (-1) fail closed
+    // under `is_dangerous_service_port` (blocking `file://` and unknown portless schemes).
     let raw_port = url_val.port;
     let port_val = if raw_port == 0 { 0 } else { effective_port(url_val) };
     if port_list_contains(policy.denied_ports[..], port_val) {
