@@ -1,0 +1,11 @@
+name = "goose-url-proofs"
+defaultTargets = ["UrlProofs"]
+
+[[require]]
+name = "hiss"
+git = "https://github.com/Lemon4ksan/hiss"
+rev = "v0.7.0"
+subDir = "lean"
+
+[[lean_lib]]
+name = "UrlProofs"
